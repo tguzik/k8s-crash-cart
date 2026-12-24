@@ -13,9 +13,9 @@
   # https://devenv.sh/packages/
   # https://search.nixos.org/packages
   packages = with pkgs; [
+    gh # https://cli.github.com/ # GitHub CLI tool
     git
     gnupg
-
     go-task # https://taskfile.dev/ # Task runner / simpler Make alternative written in Go
     sbomnix # https://github.com/tiiuae/sbomnix # Utilities to help with software supply chain challenges on nix targets
   ];
