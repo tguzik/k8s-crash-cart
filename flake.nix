@@ -2,7 +2,7 @@
   description = "Kubernetes Application Crash Cart";
 
   inputs = {
-    nixpkgs.url = "nixpkgs/nixos-26.05";
+    nixpkgs.url = "nixpkgs/nixos-26.11";
   };
 
   outputs =
