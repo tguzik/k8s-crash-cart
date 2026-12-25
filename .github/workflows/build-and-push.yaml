@@ -1,0 +1,70 @@
+name: Build and push container image
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request: # TODO: Remove before merging the initial pull request adding this workflow
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  VERSION: workflow-setup-test
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # Push to ghcr.io via GITHUB_TOKEN
+      #id-token: write        # Mint OIDC token for Sigstore / artifact attestations
+      #attestations: write    # Publish build provenance attestations
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32.1.0
+        with:
+          nix_path: nixpkgs=channel:nixos-26.11
+
+      - name: Print nixpkgs version
+        run: nix-instantiate --eval -E '(import <nixpkgs> {}).lib.version'
+
+      - name: Install DevEnv
+        run: nix profile add nixpkgs#devenv
+
+      - name: Run devenv test
+        run: devenv test
+
+      - name: Build container image and SBOM descriptors
+        shell: devenv shell bash -- -e {0}
+        run: task clean build:all
+
+      - name: Load and tag container image
+        run: |
+          ls -lah target/
+          podman load --input target/container-image.tar.gz
+          podman image tag localhost/k8s-crash-cart:working-copy "${{ github.repository }}:${{ env.VERSION }}"
+          podman container ls
+          podman image ls
+
+      - name: Generate change list
+        shell: devenv shell bash -- -e {0}
+        run: |
+          task release:changelog FILE=changes.md
+          echo -e "# Version\n${{ env.VERSION }}\n\n" >> "$GITHUB_STEP_SUMMARY"
+          echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
+          cat changes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push container image to registry
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        env:
+          LOCAL_CREDS: "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}"
+          LOCAL_IMAGE: "${{ github.repository }}:${{ env.VERSION }}"
+        run: |
+          podman push --creds "${LOCAL_CREDS}"  "${LOCAL_IMAGE}"  "${{ env.REGISTRY }}"
+
+# eof
