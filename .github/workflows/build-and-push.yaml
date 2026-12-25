@@ -7,13 +7,14 @@ on:
   pull_request: # TODO: Remove before merging the initial pull request adding this workflow
 
 env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-  VERSION: workflow-setup-test
+  LOCAL_REGISTRY: ghcr.io
+  LOCAL_IMAGE_NAME: ${{ github.repository }}
+  LOCAL_VERSION: workflow-setup-test
 
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write        # Push to ghcr.io via GITHUB_TOKEN
@@ -28,7 +29,7 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@v32.1.0
         with:
-          nix_path: nixpkgs=channel:nixpkgs-26.11
+          nix_path: nixpkgs=channel:nixos-26.11
 
       - name: Print nixpkgs version
         run: nix-instantiate --eval -E '(import <nixpkgs> {}).lib.version'
@@ -47,7 +48,7 @@ jobs:
         run: |
           ls -lah target/
           podman load --input target/container-image.tar.gz
-          podman image tag localhost/k8s-crash-cart:working-copy "${{ github.repository }}:${{ env.VERSION }}"
+          podman image tag localhost/k8s-crash-cart:working-copy "${{ github.repository }}:${{ env.LOCAL_VERSION }}"
           podman container ls
           podman image ls
 
@@ -55,7 +56,7 @@ jobs:
         shell: devenv shell bash -- -e {0}
         run: |
           task release:changelog FILE=changes.md
-          echo -e "# Version\n${{ env.VERSION }}\n\n" >> "$GITHUB_STEP_SUMMARY"
+          echo -e "# Version\n${{ env.LOCAL_VERSION }}\n\n" >> "$GITHUB_STEP_SUMMARY"
           echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
           cat changes.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -63,8 +64,8 @@ jobs:
         if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
           LOCAL_CREDS: "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}"
-          LOCAL_IMAGE: "${{ github.repository }}:${{ env.VERSION }}"
+          LOCAL_IMAGE: "${{ github.repository }}:${{ env.LOCAL_VERSION }}"
         run: |
-          podman push --creds "${LOCAL_CREDS}"  "${LOCAL_IMAGE}"  "${{ env.REGISTRY }}"
+          podman push --creds "${LOCAL_CREDS}"  "${LOCAL_IMAGE}"  "${{ env.LOCAL_REGISTRY }}"
 
 # eof
