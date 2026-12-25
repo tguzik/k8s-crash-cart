@@ -34,12 +34,12 @@ jobs:
 
       - name: Install DevEnv
         run: |
+          echo "::group::List active flake registries"
           nix registry list
-
-          # Force `nix profile add` to use specified channel instead of resolving through flake registry and defaulting
-          # to the `unstable` branch
-          #nix registry add nixpkgs github:NixOS/nixpkgs/nixos-26.11
+          echo "::endgroup::"
+          echo "::group::Install DevEnv from selected flake"
           nix profile add flake:nixpkgs/nixos-26.11#devenv
+          echo "::endgroup::"
 
       - name: Run devenv test
         run: devenv test
