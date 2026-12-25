@@ -19,9 +19,10 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      packages: write        # Push to ghcr.io via GITHUB_TOKEN
-      id-token: write        # Mint OIDC token for Sigstore / artifact attestations
-      attestations: write    # Publish build provenance attestations
+      packages: write          # Push to ghcr.io via GITHUB_TOKEN
+      id-token: write          # Mint OIDC token for Sigstore / artifact attestations
+      attestations: write      # Publish build provenance attestations
+      artifact-metadata: write # Publish build provenance attestations
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -85,6 +86,13 @@ jobs:
           podman login  --username "${LOCAL_ACTOR}"  --password "${{ secrets.GITHUB_TOKEN }}"  "${{ env.GLOBAL_REGISTRY }}"
           podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"
           echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
+
+      - name: Login to GitHub Container Registry for artifact attestation
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ${{ env.GLOBAL_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate artifact attestation
         #if: github.ref_type == 'tag' && github.event_name == 'push'
