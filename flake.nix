@@ -18,7 +18,7 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          raw_allowBigPackages = nixpkgs.lib.toLower builtins.getEnv "FLAKE_ALLOW_BIG_PACKAGES";
+          raw_allowBigPackages = nixpkgs.lib.toLower (builtins.getEnv "FLAKE_ALLOW_BIG_PACKAGES");
           allowBigPackages = if raw_allowBigPackages == "true" then true else false;
         in
         {
