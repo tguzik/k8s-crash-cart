@@ -58,50 +58,59 @@ jobs:
         run: |
           podman load --input target/container-image.tar.gz
           podman image tag localhost/k8s-crash-cart:working-copy  "${LOCAL_IMAGE_NAME_AND_VERSION}"
+
+      - name: Describe created artifacts
+        env:
+          LOCAL_REF_NAME: ${{ github.ref_name }}
+        run: |
+          echo "ref_name = ${LOCAL_REF_NAME}"
           podman container ls
           podman image ls
+          ls -lahR target/
 
       - name: Generate change list
         shell: devenv shell bash -- -e {0}
         run: |
-          task release:changelog FILE=changes.md
+          task release:changelog FILE=target/changes.md
           echo -e "# Version\n${{ env.LOCAL_VERSION }}\n\n" >> "$GITHUB_STEP_SUMMARY"
           echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
-          cat changes.md >> "$GITHUB_STEP_SUMMARY"
+          cat target/changes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push container image to registry
-        #if: github.ref_type == 'tag' && github.event_name == 'push'
+        if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
           LOCAL_ACTOR: "${{ github.actor }}"
           LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
-        #
-        # For the next person trying to set up something similar in their repo (2026-12-25):
-        # The `pull_request` event trigger will *SILENTLY* disallow creation of packages (i.e. pushing the container image),
-        # so for testing you will need to swap to the `push: branch: $name` syntax. If you don't do this, the login will
-        # succeed, but an attempt to push the image will result in:
-        # > Error: trying to reuse blob sha256:[...] at destination: unable to retrieve auth token: invalid username/password: unauthorized: access token has insufficient scopes
         run: |
           podman login  --username "${LOCAL_ACTOR}"  --password "${{ secrets.GITHUB_TOKEN }}"  "${{ env.GLOBAL_REGISTRY }}"
           podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"
-
-          echo " --- "
-          cat target/image-digest.txt
-          echo " --- "
-
-          #echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
+          echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
 
       - name: Verify container image is visible
+        if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
           LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
         run: |
           podman logout "${{ env.GLOBAL_REGISTRY }}"
           podman pull  "${LOCAL_IMAGE_NAME_AND_VERSION}"
 
-#      - name: Generate artifact attestation
-#        uses: actions/attest@v4.2.2
-#        with:
-#          subject-name: ${{ env.REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}
-#          subject-digest: ${{ env.EFFECTIVE_IMAGE_DIGEST }}
-#          push-to-registry: true
+      - name: Generate artifact attestation
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}
+          subject-digest: ${{ env.EFFECTIVE_IMAGE_DIGEST }}
+          sbom-path: target/sbom/sbom.spdx.json
+          push-to-registry: true
+          show-summary: true
+
+      - name: Create GitHub Release entry
+        if: github.ref_type == 'tag' && (github.event_name == 'push')
+        shell: devenv shell bash -- -e {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create --draft  --notes-file target/changes.md  --fail-on-no-commits  "${{ env.LOCAL_VERSION }}"
+          gh release upload "${{ env.LOCAL_VERSION }}"  target/sbom/sbom.cdx.json  target/sbom/sbom.csv  target/sbom/sbom.spdx.json  --clobber=true
 
 # eof
