@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write          # Creation of the release entry
-      packages: write          # Push to ghcr.io via GITHUB_TOKEN
-      id-token: write          # Mint OIDC token for Sigstore / artifact attestations
-      attestations: write      # Publish build provenance attestations
+      contents: write # Creation of the release entry
+      packages: write # Push to ghcr.io via GITHUB_TOKEN
+      id-token: write # Mint OIDC token for Sigstore / artifact attestations
+      attestations: write # Publish build provenance attestations
       artifact-metadata: write # Publish build provenance attestations
     steps:
       - name: Checkout repository
@@ -69,14 +69,6 @@ jobs:
           podman image ls
           ls -lahR target/
 
-      - name: Generate change list
-        shell: devenv shell bash -- -e {0}
-        run: |
-          task release:changelog FILE=target/changes.md
-          echo -e "# Version\n${{ env.LOCAL_VERSION }}\n\n" >> "$GITHUB_STEP_SUMMARY"
-          echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
-          cat target/changes.md >> "$GITHUB_STEP_SUMMARY"
-
       - name: Push container image to registry
         #if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
@@ -86,6 +78,27 @@ jobs:
           podman login  --username "${LOCAL_ACTOR}"  --password "${{ secrets.GITHUB_TOKEN }}"  "${{ env.GLOBAL_REGISTRY }}"
           podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"
           echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
+
+      - name: Verify container image is visible
+        #if: github.ref_type == 'tag' && github.event_name == 'push'
+        env:
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+        run: |
+          podman logout "${{ env.GLOBAL_REGISTRY }}"
+          podman pull  "${LOCAL_IMAGE_NAME_AND_VERSION}"
+
+      - name: Generate change list
+        shell: devenv shell bash -- -e {0}
+        env:
+          LOCAL_PREFIX_FORMAT: "## Container image\n```\npodman pull %s\n```\n\nImage digest: `%s`\n\n"
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+          LOCAL_DIGEST: "${{ env.EFFECTIVE_IMAGE_DIGEST }}"
+        run: |
+          task release:changelog FILE=target/changes-noheader.md
+          printf "${LOCAL_PREFIX_FORMAT}" "${LOCAL_IMAGE_NAME_AND_VERSION}" "${LOCAL_DIGEST}" > target/changes.md
+          cat changes-noheader.md >> target/changes.md
+          echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
+          cat target/changes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Login to GitHub Container Registry for artifact attestation
         uses: docker/login-action@v4.8.0
@@ -98,19 +111,12 @@ jobs:
         #if: github.ref_type == 'tag' && github.event_name == 'push'
         uses: actions/attest@v4.2.2
         with:
-          subject-name: ${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}
-          subject-digest: ${{ env.EFFECTIVE_IMAGE_DIGEST }}
+          subject-name: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}"
+          subject-digest: "${{ env.EFFECTIVE_IMAGE_DIGEST }}"
           sbom-path: "${{ github.workspace }}/target/sbom/sbom.spdx.json"
           push-to-registry: true
+          create-storage-record: true
           show-summary: true
-
-      - name: Verify container image is visible
-        #if: github.ref_type == 'tag' && github.event_name == 'push'
-        env:
-          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
-        run: |
-          podman logout "${{ env.GLOBAL_REGISTRY }}"
-          podman pull  "${LOCAL_IMAGE_NAME_AND_VERSION}"
 
       - name: Create GitHub Release entry
         #if: github.ref_type == 'tag' && github.event_name == 'push'
