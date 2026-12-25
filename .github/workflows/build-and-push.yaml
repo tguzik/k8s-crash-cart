@@ -2,14 +2,16 @@ name: Build and push container image
 
 on:
   push:
+    branches:
+      - "main"
     tags:
       - "v*"
-  pull_request: # TODO: Remove before merging the initial pull request adding this workflow
+  pull_request: {} # TODO: Remove before merging the initial pull request adding this workflow
 
 env:
-  LOCAL_REGISTRY: ghcr.io
-  LOCAL_IMAGE_NAME: ${{ github.repository }}
-  LOCAL_VERSION: workflow-setup-test
+  GLOBAL_REGISTRY: ghcr.io
+  GLOBAL_IMAGE_NAME: ${{ github.repository }}
+  LOCAL_VERSION: workflow-setup-test # TODO: Remove
 
 jobs:
   build-and-push:
@@ -51,10 +53,11 @@ jobs:
         run: task clean build:all
 
       - name: Load and tag container image
+        env:
+          LOCAL_IMAGE_ID: "${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
         run: |
-          ls -lah target/
           podman load --input target/container-image.tar.gz
-          podman image tag localhost/k8s-crash-cart:working-copy "${{ github.repository }}:${{ env.LOCAL_VERSION }}"
+          podman image tag localhost/k8s-crash-cart:working-copy  "${LOCAL_IMAGE_ID}"
           podman container ls
           podman image ls
 
@@ -67,11 +70,24 @@ jobs:
           cat changes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push container image to registry
-        if: github.ref_type == 'tag' && github.event_name == 'push'
+        #if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
           LOCAL_CREDS: "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}"
-          LOCAL_IMAGE: "${{ github.repository }}:${{ env.LOCAL_VERSION }}"
+          LOCAL_IMAGE_ID: "${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
         run: |
-          podman push --creds "${LOCAL_CREDS}"  "${LOCAL_IMAGE}"  "${{ env.LOCAL_REGISTRY }}"
+          podman push --creds "${LOCAL_CREDS}" --digestfile target/image-digest.txt  "${LOCAL_IMAGE_ID}"  "${{ env.GLOBAL_REGISTRY }}"
+
+          echo " --- "
+          cat target/image-digest.txt
+          echo " --- "
+
+          #echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
+
+#      - name: Generate artifact attestation
+#        uses: actions/attest@v4.2.2
+#        with:
+#          subject-name: ${{ env.REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}
+#          subject-digest: ${{ env.EFFECTIVE_IMAGE_DIGEST }}
+#          push-to-registry: true
 
 # eof
