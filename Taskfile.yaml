@@ -43,6 +43,7 @@ tasks:
     desc: Uses Nix to build the flake, producing a .tar.gz with the container image
     vars:
       NIX_BUILD_FLAGS: >-
+        --impure
         {{if .DEBUG}}--verbose{{end}}
     cmds:
       - cmd: nix build  {{ .NIX_BUILD_FLAGS }}  .#oci-image  --out-link target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
