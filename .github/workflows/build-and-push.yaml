@@ -4,13 +4,9 @@ on:
   push:
     branches:
       - "main"
+      - "release-workflow"
     tags:
       - "v*"
-  pull_request: {} # TODO: Remove before merging the initial pull request adding this workflow
-
-permissions:
-  contents: read
-  packages: write
 
 env:
   GLOBAL_REGISTRY: ghcr.io
@@ -78,15 +74,28 @@ jobs:
         env:
           LOCAL_ACTOR: "${{ github.actor }}"
           LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+        #
+        # For the next person trying to set up something similar in their repo (2026-12-25):
+        # The `pull_request` event trigger will *SILENTLY* disallow creation of packages (i.e. pushing the container image),
+        # so for testing you will need to swap to the `push: branch: $name` syntax. If you don't do this, the login will
+        # succeed, but an attempt to push the image will result in:
+        # > Error: trying to reuse blob sha256:[...] at destination: unable to retrieve auth token: invalid username/password: unauthorized: access token has insufficient scopes
         run: |
-          echo '${{ secrets.GITHUB_TOKEN }}' | podman login '${{ env.GLOBAL_REGISTRY }}' -u "${LOCAL_ACTOR}" --password-stdin
-          podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"  '${{ env.GLOBAL_REGISTRY }}'
+          printf '%s' "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.GLOBAL_REGISTRY }}" -u "${LOCAL_ACTOR}" --password-stdin
+          podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"  "${{ env.GLOBAL_REGISTRY }}"
 
           echo " --- "
           cat target/image-digest.txt
           echo " --- "
 
           #echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
+
+      - name: Verify container image is visible
+        env:
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+        run: |
+          podman logout "${{ env.GLOBAL_REGISTRY }}"
+          podman pull  "${LOCAL_IMAGE_NAME_AND_VERSION}"
 
 #      - name: Generate artifact attestation
 #        uses: actions/attest@v4.2.2
