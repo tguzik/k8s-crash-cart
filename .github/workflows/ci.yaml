@@ -33,7 +33,13 @@ jobs:
         run: nix-instantiate --eval -E '(import <nixpkgs> {}).lib.version'
 
       - name: Install DevEnv
-        run: nix profile add nixpkgs#devenv
+        run: |
+          nix registry list
+
+          # Force `nix profile add` to use specified channel instead of resolving through flake registry and defaulting
+          # to the `unstable` branch
+          nix registry add nixpkgs github:NixOS/nixpkgs/nixos-26.11
+          nix profile add nixpkgs#devenv
 
       - name: Run devenv test
         run: devenv test
