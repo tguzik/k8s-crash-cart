@@ -96,7 +96,7 @@ jobs:
         run: |
           task release:changelog FILE=target/changes-noheader.md
           printf "${LOCAL_PREFIX_FORMAT}" "${LOCAL_IMAGE_NAME_AND_VERSION}" "${LOCAL_DIGEST}" > target/changes.md
-          cat changes-noheader.md >> target/changes.md
+          cat target/changes-noheader.md >> target/changes.md
           echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
           cat target/changes.md >> "$GITHUB_STEP_SUMMARY"
 
