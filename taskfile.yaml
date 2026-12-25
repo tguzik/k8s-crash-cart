@@ -43,7 +43,6 @@ tasks:
       - build:all
     cmds:
       - task: container:load
-      - task: container:inspect
       - task: container:smoke-test
 
   clean:

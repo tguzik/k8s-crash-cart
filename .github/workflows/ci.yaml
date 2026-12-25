@@ -55,16 +55,16 @@ jobs:
           task container:inspect
           echo "::endgroup::"
 
-          echo "::group::Contents of {{ .OUTPUT_DIR }} directory:"
+          echo "::group::Contents of target/sbom/ directory:"
           ls -lah target/sbom/
           echo "::endgroup::"
 
           echo "::group::Contents of sbom.cdx.json"
-          cat "target/sbom/sbom.cdx.json"
+          cat target/sbom/sbom.cdx.json
           echo "::endgroup::"
 
           echo "::group::Contents of sbom.csv"
-          cat "target/sbom/sbom.csv"
+          cat target/sbom/sbom.csv
           echo "::endgroup::"
 
           echo "::group::Contents of sbom.spdx.json"
