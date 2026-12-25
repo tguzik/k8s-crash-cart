@@ -81,7 +81,7 @@ jobs:
         # succeed, but an attempt to push the image will result in:
         # > Error: trying to reuse blob sha256:[...] at destination: unable to retrieve auth token: invalid username/password: unauthorized: access token has insufficient scopes
         run: |
-          printf '%s' "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.GLOBAL_REGISTRY }}" -u "${LOCAL_ACTOR}" --password-stdin
+          podman login  --username "${LOCAL_ACTOR}"  --password "${{ secrets.GITHUB_TOKEN }}"  "${{ env.GLOBAL_REGISTRY }}"
           podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"  "${{ env.GLOBAL_REGISTRY }}"
 
           echo " --- "
