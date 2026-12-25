@@ -42,8 +42,7 @@ tasks:
     deps:
       - build:all
     cmds:
-      - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
-      - defer: podman image rm  {{ .CONTAINER_ID | shellQuote }}
+      - task: container:load
       - task: container:inspect
       - task: container:smoke-test
 
@@ -52,24 +51,25 @@ tasks:
     cmds:
       - task: build:clean
 
+  container:load:
+    desc: Loads built container image into Podman context
+    deps:
+      - build:all
+    cmds:
+      - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
+
+  container:remove:
+    desc: Removes working copy of the container image from Podman's context
+    cmds:
+      - cmd: podman image rm  {{ .CONTAINER_ID | shellQuote }}
+
   container:inspect:
-    internal: true
     desc: Print information about the container image
     cmds:
-      - silent: true
-        cmd: |
-          echo
-          echo "::group::Container image details"
-          echo
       - cmd: podman images  {{ .APP_CONTAINER_NAME | shellQuote }}
       - cmd: podman image inspect {{ .CONTAINER_ID | shellQuote }}
       - cmd: podman image tree {{ .CONTAINER_ID | shellQuote }}
       - cmd: podman image history {{ .CONTAINER_ID | shellQuote }}
-      - silent: true
-        cmd: |
-          echo
-          echo "::endgroup::"
-          echo
 
   container:smoke-test:
     internal: true

@@ -2,7 +2,7 @@ name: CI
 
 on:
   workflow_dispatch: {} # No additional yaml keys are necessary
-  #pull_request: {} # No additional yaml keys are necessary
+  pull_request: {} # No additional yaml keys are necessary
   push:
     branches:
       - "main"
@@ -47,5 +47,28 @@ jobs:
       - name: Run tasks
         shell: devenv shell bash -- -e {0}
         run: task ci
+
+      - name: Print debug data
+        shell: devenv shell bash -- -e {0}
+        run: |
+          echo "::group::Container image details"
+          task container:inspect
+          echo "::endgroup::"
+
+          echo "::group::Contents of {{ .OUTPUT_DIR }} directory:"
+          ls -lah target/sbom/
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.cdx.json"
+          cat "target/sbom/sbom.cdx.json"
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.csv"
+          cat "target/sbom/sbom.csv"
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.spdx.json"
+          cat target/sbom/sbom.spdx.json
+          echo "::endgroup::"
 
 # eof

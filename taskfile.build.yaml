@@ -46,28 +46,5 @@ tasks:
       - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
       - cmd: |
           sbomnix .#oci-image-content --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
-      - silent: true
-        cmd: |
-          echo
-          echo "::group::Contents of {{ .OUTPUT_DIR }} directory:"
-          ls -lah {{ .OUTPUT_DIR | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.cdx.json"
-          echo
-          cat {{ .SBOM_CDX | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.csv"
-          echo
-          cat {{ .SBOM_CSV | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.spdx.json"
-          echo
-          cat {{ .SBOM_SPDX | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo
 
 # eof
