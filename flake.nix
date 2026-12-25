@@ -71,7 +71,7 @@
 
           oci-image = pkgs.dockerTools.buildLayeredImage {
             name = "k8s-crash-cart";
-            tag = "latest";
+            tag = "working-copy";
 
             contents = self.packages.${system}.oci-image-content;
 

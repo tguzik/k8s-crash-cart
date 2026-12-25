@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+# ---
+# Docs:
+# https://taskfile.dev/
+# https://taskfile.dev/docs/reference/schema
+version: "3"
+
+# Variables set by the parent Taskfile:
+# - DEBUG
+# - APP_CONTAINER_NAME
+# - CONTAINER_ID
+# - DERIVATION_CONTAINER_OUT_LINK
+
+tasks:
+  all:
+    desc: Build the container image and associated SBOM files
+    cmds:
+      - task: clean
+      - cmd: mkdir -p target/
+      - task: nix:derive
+      - task: nix:sbom
+
+  clean:
+    desc: Clean up artifacts
+    cmds:
+      - cmd: git clean -fdx target/
+
+  nix:derive:
+    internal: true
+    desc: Uses Nix to build the flake, producing a .tar.gz with the container image
+    vars:
+      NIX_BUILD_FLAGS: >-
+        {{if .DEBUG}}--verbose{{end}}
+    cmds:
+      - cmd: nix build  {{ .NIX_BUILD_FLAGS }}  .#oci-image  --out-link target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
+
+  nix:sbom:
+    internal: true
+    desc: Generate Software Bill Of Materials (SBOM) with the contents of the container image
+    vars:
+      OUTPUT_DIR: target/sbom
+      SBOM_CDX: "{{ .OUTPUT_DIR }}/sbom.cdx.json"
+      SBOM_CSV: "{{ .OUTPUT_DIR }}/sbom.csv"
+      SBOM_SPDX: "{{ .OUTPUT_DIR }}/sbom.spdx.json"
+    cmds:
+      - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
+      - cmd: |
+          sbomnix .#oci-image-content --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
+      - silent: true
+        cmd: |
+          echo
+          echo "::group::Contents of {{ .OUTPUT_DIR }} directory:"
+          ls -lah {{ .OUTPUT_DIR | shellQuote }}
+          echo
+          echo "::endgroup::"
+          echo "::group::Contents of sbom.cdx.json"
+          echo
+          cat {{ .SBOM_CDX | shellQuote }}
+          echo
+          echo "::endgroup::"
+          echo "::group::Contents of sbom.csv"
+          echo
+          cat {{ .SBOM_CSV | shellQuote }}
+          echo
+          echo "::endgroup::"
+          echo "::group::Contents of sbom.spdx.json"
+          echo
+          cat {{ .SBOM_SPDX | shellQuote }}
+          echo
+          echo "::endgroup::"
+          echo
+
+# eof

@@ -5,10 +5,21 @@
 # https://taskfile.dev/docs/reference/schema
 version: "3"
 
+includes:
+  build:
+    taskfile: taskfile.build.yaml
+    vars:
+      DEBUG: "{{ .DEBUG }}"
+      APP_CONTAINER_NAME: "{{ .APP_CONTAINER_NAME }}"
+      CONTAINER_ID: "{{ .CONTAINER_ID }}"
+      DERIVATION_CONTAINER_OUT_LINK: "{{ .DERIVATION_CONTAINER_OUT_LINK }}"
+  release:
+    taskfile: taskfile.release.yaml
+
 vars:
   DEBUG: false
   APP_CONTAINER_NAME: "k8s-crash-cart"
-  CONTAINER_ID: "localhost/{{ .APP_CONTAINER_NAME }}:latest"
+  CONTAINER_ID: "localhost/{{ .APP_CONTAINER_NAME }}:working-copy"
   DERIVATION_CONTAINER_OUT_LINK: container-image.tar.gz
 
 tasks:
@@ -22,75 +33,24 @@ tasks:
     aliases:
       - ci
     cmds:
-      - task: prepare
-      - task: nix:derive
-      - task: nix:sbom
-      - task: container:test
+      - task: build:all
+      - task: test
       - cmd: echo Workflow completed.
 
-  clean:
-    desc: Clean up artifacts
-    cmds:
-      - cmd: git clean -fdx target/
-
-  prepare:
-    desc: Prepare for build
-    cmds:
-      - task: clean
-      - cmd: mkdir -p target/
-
-  nix:derive:
-    desc: Uses Nix to build the flake, producing a .tar.gz with the container image
-    vars:
-      NIX_BUILD_FLAGS: >-
-        {{if .DEBUG}}--verbose{{end}}
-    cmds:
-      - cmd: nix build  {{ .NIX_BUILD_FLAGS }}  .#oci-image  --out-link target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
-
-  nix:sbom:
-    desc: Generate Software Bill Of Materials (SBOM) with the contents of the container image
-    vars:
-      OUTPUT_DIR: target/sbom
-      SBOM_CDX: "{{ .OUTPUT_DIR }}/sbom.cdx.json"
-      SBOM_CSV: "{{ .OUTPUT_DIR }}/sbom.csv"
-      SBOM_SPDX: "{{ .OUTPUT_DIR }}/sbom.spdx.json"
-    cmds:
-      - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
-      - cmd: |
-          sbomnix .#oci-image-content --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
-      - silent: true
-        cmd: |
-          echo
-          echo "::group::Contents of {{ .OUTPUT_DIR }} directory:"
-          ls -lah {{ .OUTPUT_DIR | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.cdx.json"
-          echo
-          cat {{ .SBOM_CDX | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.csv"
-          echo
-          cat {{ .SBOM_CSV | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.spdx.json"
-          echo
-          cat {{ .SBOM_SPDX | shellQuote }}
-          echo
-          echo "::endgroup::"
-          echo
-
-  container:test:
-    desc: Encapsulates operations testing the newly derived image
+  test:
+    desc: Runs built-in smoke tests
     deps:
-      - nix:derive
+      - build:all
     cmds:
       - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
       - defer: podman image rm  {{ .CONTAINER_ID | shellQuote }}
       - task: container:inspect
       - task: container:smoke-test
+
+  clean:
+    desc: Clean up artifacts
+    cmds:
+      - task: build:clean
 
   container:inspect:
     internal: true
@@ -122,7 +82,7 @@ tasks:
     desc: Build, run the container interactively and then remove it
     interactive: true
     deps:
-      - nix:derive
+      - build:all
     cmds:
       - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
       - defer: podman image rm  {{ .CONTAINER_ID | shellQuote }}
