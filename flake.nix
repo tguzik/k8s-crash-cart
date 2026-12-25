@@ -20,6 +20,9 @@
           pkgs = nixpkgs.legacyPackages.${system};
           raw_allowBigPackages = nixpkgs.lib.toLower (builtins.getEnv "FLAKE_ALLOW_BIG_PACKAGES");
           allowBigPackages = if raw_allowBigPackages == "true" then true else false;
+          ociLabelSource = builtins.getEnv "FLAKE_OCI_LABEL_SOURCE";
+          ociLabelRef = builtins.getEnv "FLAKE_OCI_LABEL_REF";
+          ociLabelRevision = builtins.getEnv "FLAKE_OCI_LABEL_REVISION";
         in
         {
           oci-image-content = pkgs.symlinkJoin {
@@ -85,6 +88,9 @@
 
           oci-image = pkgs.dockerTools.buildLayeredImage {
             name = "k8s-crash-cart";
+
+            # We may consider setting the container tag through environment variables at some later date - doing
+            # so would require updating a fair bit of the scripting that currently expects a static value.
             tag = "working-copy";
 
             contents = self.packages.${system}.oci-image-content;
@@ -92,6 +98,17 @@
             config = {
               WorkingDir = "/";
               Cmd = [ "/bin/bash" ];
+              Labels = {
+                # Optional labels to identify the image. The key names follow the OCI convention:
+                # https://github.com/opencontainers/image-spec/blob/main/annotations.md
+                "org.opencontainers.image.source" = ociLabelSource;
+                "org.opencontainers.image.revision" = ociLabelRevision;
+                "org.opencontainers.image.ref.name" = ociLabelRef;
+                "org.opencontainers.image.title" = "k8s-crash-cart";
+                "org.opencontainers.image.description" = "K8S Crash Cart - Tools to debug your K8S applications";
+                "org.opencontainers.image.licenses" = "MIT";
+
+              };
             };
           };
         }

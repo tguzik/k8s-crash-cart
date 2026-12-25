@@ -64,6 +64,8 @@ tasks:
 
   container:inspect:
     desc: Print information about the container image
+    deps:
+      - container:load
     cmds:
       - cmd: podman images  {{ .APP_CONTAINER_NAME | shellQuote }}
       - cmd: podman image inspect {{ .CONTAINER_ID | shellQuote }}
@@ -73,6 +75,8 @@ tasks:
   container:smoke-test:
     internal: true
     desc: Run sample commands in the image to ensure it is usable
+    deps:
+      - container:load
     cmds:
       - cmd: podman run --rm  {{ .CONTAINER_ID | shellQuote }} ls -lah /
       - cmd: podman run --rm  {{ .CONTAINER_ID | shellQuote }} kubectl version --client
@@ -81,10 +85,8 @@ tasks:
     desc: Build, run the container interactively and then remove it
     interactive: true
     deps:
-      - build:all
+      - container:load
     cmds:
-      - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
-      - defer: podman image rm  {{ .CONTAINER_ID | shellQuote }}
       - ignore_error: true
         cmd: podman run -it --rm  {{ .CONTAINER_ID | shellQuote }}
 
