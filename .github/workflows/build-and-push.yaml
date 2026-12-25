@@ -20,8 +20,8 @@ jobs:
     permissions:
       contents: read
       packages: write        # Push to ghcr.io via GITHUB_TOKEN
-      #id-token: write        # Mint OIDC token for Sigstore / artifact attestations
-      #attestations: write    # Publish build provenance attestations
+      id-token: write        # Mint OIDC token for Sigstore / artifact attestations
+      attestations: write    # Publish build provenance attestations
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
