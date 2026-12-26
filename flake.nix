@@ -107,7 +107,6 @@
                 "org.opencontainers.image.title" = "k8s-crash-cart";
                 "org.opencontainers.image.description" = "K8S Crash Cart - Tools to debug your K8S applications";
                 "org.opencontainers.image.licenses" = "MIT";
-
               };
             };
           };

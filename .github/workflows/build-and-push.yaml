@@ -76,7 +76,7 @@ jobs:
           FLAKE_OCI_LABEL_SOURCE: "https://github.com/${{ github.repository }}"
           FLAKE_OCI_LABEL_REF: ${{ github.ref }}
           FLAKE_OCI_LABEL_REVISION: ${{ github.sha }}
-        run: task clean build:all
+        run: task clean build
 
       - name: Load and re-tag container image
         env:
