@@ -8,6 +8,9 @@ on:
     tags:
       - "1.0-*"
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+
 env:
   GLOBAL_REGISTRY: ghcr.io
   GLOBAL_IMAGE_NAME: ${{ github.repository }}
@@ -83,12 +86,17 @@ jobs:
 
       - name: Describe created artifacts
         env:
-          LOCAL_REF_NAME: ${{ github.ref_name }}
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
         run: |
-          echo "ref_name = ${LOCAL_REF_NAME}"
-          podman container ls
-          podman image ls
+          echo "Contents of the target directory:"
           ls -lahR target/
+          echo -e "\n\nPodman containers:"
+          podman container ls
+          echo -e "\n\nPodman images:"
+          podman image ls
+          echo -e "\n\nPodman inspection of the image:"
+          podman image inspect "${LOCAL_IMAGE_NAME_AND_VERSION}"
+          echo -e "\n\n# eof"
 
       - name: Push container image to registry
         if: github.ref_type == 'tag' && github.event_name == 'push'
