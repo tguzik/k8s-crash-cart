@@ -6,12 +6,11 @@ on:
       - "main"
       - "release-workflow"
     tags:
-      - "v*"
+      - "1.0-*"
 
 env:
   GLOBAL_REGISTRY: ghcr.io
-  GLOBAL_IMAGE_NAME: "${{ github.repository }}"
-  LOCAL_VERSION: workflow-setup-test # TODO: Remove
+  GLOBAL_IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build-and-push:
@@ -49,19 +48,35 @@ jobs:
       - name: Run devenv test
         run: devenv test
 
+      - name: Determine effective version number
+        shell: devenv shell bash -- -e {0}
+        env:
+          LOCAL_REF_TYPE: ${{ github.ref_type }}
+          LOCAL_REF_NAME: ${{ github.ref_name }}
+          LOCAL_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          SELECTED_VERSION=""
+          if [[ "${LOCAL_REF_TYPE}" == "tag" && "${LOCAL_EVENT_NAME}" == "push" ]]; then
+            SELECTED_VERSION="${LOCAL_REF_NAME}"
+          else
+            SELECTED_VERSION="tmp-$(task release:compute-version)"
+          fi
+          echo "Selected version number: ${SELECTED_VERSION}"
+          echo "EFFECTIVE_VERSION=${SELECTED_VERSION}" >> "$GITHUB_ENV"
+
       - name: Build container image and SBOM descriptors
         shell: devenv shell bash -- -e {0}
         env:
           # We may consider setting the container tag through these variables at some later date - doing so would
           # require updating a fair bit of the scripting that currently expects a static value.
           FLAKE_OCI_LABEL_SOURCE: "https://github.com/${{ github.repository }}"
-          FLAKE_OCI_LABEL_REF: "${{ github.ref }}"
-          FLAKE_OCI_LABEL_REVISION: "${{ github.sha }}"
+          FLAKE_OCI_LABEL_REF: ${{ github.ref }}
+          FLAKE_OCI_LABEL_REVISION: ${{ github.sha }}
         run: task clean build:all
 
       - name: Load and re-tag container image
         env:
-          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
         run: |
           podman load --input target/container-image.tar.gz
           podman image tag localhost/k8s-crash-cart:working-copy  "${LOCAL_IMAGE_NAME_AND_VERSION}"
@@ -78,20 +93,20 @@ jobs:
       - name: Push container image to registry
         #if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
-          LOCAL_ACTOR: "${{ github.actor }}"
-          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+          LOCAL_ACTOR: ${{ github.actor }}
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
         run: |
           podman login  --username "${LOCAL_ACTOR}"  --password "${{ secrets.GITHUB_TOKEN }}"  "${{ env.GLOBAL_REGISTRY }}"
-          podman push  --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"
+          podman push   --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"
           echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
 
       - name: Verify container image is visible
         #if: github.ref_type == 'tag' && github.event_name == 'push'
         env:
-          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
         run: |
           podman logout "${{ env.GLOBAL_REGISTRY }}"
-          podman pull  "${LOCAL_IMAGE_NAME_AND_VERSION}"
+          podman pull   "${LOCAL_IMAGE_NAME_AND_VERSION}"
 
       - name: Login to GitHub Container Registry for artifact attestation
         uses: docker/login-action@v4.8.0
@@ -106,7 +121,7 @@ jobs:
         uses: actions/attest@v4.2.2
         with:
           subject-name: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}"
-          subject-digest: "${{ env.EFFECTIVE_IMAGE_DIGEST }}"
+          subject-digest: ${{ env.EFFECTIVE_IMAGE_DIGEST }}
           sbom-path: "${{ github.workspace }}/target/sbom/sbom.spdx.json"
           push-to-registry: true
           create-storage-record: true
@@ -125,9 +140,9 @@ jobs:
             Digest: `%s`
 
             Attestation: %s
-          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.LOCAL_VERSION }}"
-          LOCAL_DIGEST: "${{ env.EFFECTIVE_IMAGE_DIGEST || '(unavailable)' }}"
-          LOCAL_ATTESTATION_LINK: "${{ steps.attestation.outputs.attestation-url || '(unavailable)' }}"
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
+          LOCAL_DIGEST: ${{ env.EFFECTIVE_IMAGE_DIGEST || '(unavailable)' }}
+          LOCAL_ATTESTATION_LINK: ${{ steps.attestation.outputs.attestation-url || '(unavailable)' }}
         run: |
           task release:changelog FILE=target/changes-noheader.md
           printf "${LOCAL_PREFIX_FORMAT}\n\n" "${LOCAL_IMAGE_NAME_AND_VERSION}" "${LOCAL_IMAGE_NAME_AND_VERSION}" "${LOCAL_DIGEST}" "${LOCAL_ATTESTATION_LINK}" > target/changes.md
@@ -140,8 +155,9 @@ jobs:
         shell: devenv shell bash -- -e {0}
         env:
           GH_TOKEN: ${{ github.token }}
+          LOCAL_VERSION: ${{ env.EFFECTIVE_VERSION }}
         run: |
-          gh release create --draft  --notes-file target/changes.md  --fail-on-no-commits  "${{ env.LOCAL_VERSION }}"
-          gh release upload "${{ env.LOCAL_VERSION }}"  target/sbom/sbom.cdx.json  target/sbom/sbom.csv  target/sbom/sbom.spdx.json  --clobber=true
+          gh release create --draft  --notes-file target/changes.md  --fail-on-no-commits  "${LOCAL_VERSION}"
+          gh release upload "${LOCAL_VERSION}"  target/sbom/sbom.cdx.json  target/sbom/sbom.csv  target/sbom/sbom.spdx.json  --clobber=true
 
 # eof
