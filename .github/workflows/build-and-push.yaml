@@ -17,6 +17,7 @@ env:
 
 jobs:
   build-and-push:
+    name: "Build"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -85,6 +86,7 @@ jobs:
           podman image tag localhost/k8s-crash-cart:working-copy  "${LOCAL_IMAGE_NAME_AND_VERSION}"
 
       - name: Describe created artifacts
+        shell: devenv shell bash -- -e {0}
         env:
           LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
         run: |

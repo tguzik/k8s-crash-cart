@@ -13,8 +13,6 @@ includes:
       APP_CONTAINER_NAME: "{{ .APP_CONTAINER_NAME }}"
       CONTAINER_ID: "{{ .CONTAINER_ID }}"
       DERIVATION_CONTAINER_OUT_LINK: "{{ .DERIVATION_CONTAINER_OUT_LINK }}"
-  release:
-    taskfile: taskfile.release.yaml
 
 vars:
   DEBUG: false
@@ -88,5 +86,53 @@ tasks:
     cmds:
       - ignore_error: true
         cmd: podman run -it --rm  {{ .CONTAINER_ID | shellQuote }}
+
+  release:compute-version:
+    vars:
+      TIMESTAMP:
+        sh: date --utc '+%Y%m%d-%H%M%S'
+      SHORT_GIT_COMMIT_ID:
+        sh: git rev-parse --short HEAD
+    cmds:
+      - cmd: echo -n 1.0-{{ .TIMESTAMP | shellQuote }}-{{ .SHORT_GIT_COMMIT_ID | shellQuote }}
+
+  release:changelog:
+    desc: Creates list of changes since the last release tag
+    vars:
+      FLAG_UNRELEASED:
+        # If we included the --unreleased flag while on a commit that belongs to any tag, we would get an empty list. If this
+        # task was only used to generate release notes in the GH-A workflow, right on a release tag, not including the flag
+        # would've been just fine.
+        # On the other hand, being able to easily create a one-off preview of what would be generated without having to
+        # create a local tag is pretty useful too.
+        # Regular `git log --oneline` should still be the daily driver, though.
+        sh: |
+          TAGS_CURRENT_COMMIT_BELONGS_TO=$(git tag --contains)
+          if [ -z "${TAGS_CURRENT_COMMIT_BELONGS_TO}" ]; then
+            # Current commit does not belong to any tags - include commits since last release/tag
+            echo "--unreleased"
+          else
+            # Current commit is pointed to by at least one tag - do not include the flag
+            echo ""
+          fi
+    cmds:
+      - cmd: git-cliff --latest {{ .FLAG_UNRELEASED }} --output {{ .FILE | default "-" | shellQuote }}
+
+  release:create:
+    interactive: true
+    desc: Creates a new tag marking a new release
+    prompt: "Are you sure you want to create new release at CURRENT commit?"
+    vars:
+      TAG_NAME:
+        # Calling to another task via shell is not the most elegant, but probably the simplest way to get the value
+        # returned by that task assigned to a variable
+        sh: task release:compute-version
+    cmds:
+      - task: clean
+      - task: all
+      - cmd: git tag --annotate --sign --message "Release {{ .TAG_NAME }}"  {{ .TAG_NAME | shellQuote }}
+      - cmd: git push --tags
+      - cmd: echo "Done. Visit https://github.com/tguzik/k8s-crash-cart/actions to check the current build status."
+        silent: true
 
 # eof
