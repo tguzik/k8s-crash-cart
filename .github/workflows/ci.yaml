@@ -48,10 +48,12 @@ jobs:
         shell: devenv shell bash -- -e {0}
         run: task ci
 
-      - name: Print debug data
+      - name: Describe created artifacts
         shell: devenv shell bash -- -e {0}
         run: |
           echo "::group::Container image details"
+          podman container ls
+          podman image ls
           task container:inspect
           echo "::endgroup::"
 

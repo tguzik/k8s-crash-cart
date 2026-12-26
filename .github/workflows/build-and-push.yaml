@@ -88,15 +88,27 @@ jobs:
         env:
           LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
         run: |
-          echo "Contents of the target directory:"
-          ls -lahR target/
-          echo -e "\n\nPodman containers:"
+          echo "::group::Container image details"
           podman container ls
-          echo -e "\n\nPodman images:"
           podman image ls
-          echo -e "\n\nPodman inspection of the image:"
-          podman image inspect "${LOCAL_IMAGE_NAME_AND_VERSION}"
-          echo -e "\n\n# eof"
+          task container:inspect IMAGE_ID="${LOCAL_IMAGE_NAME_AND_VERSION}"
+          echo "::endgroup::"
+
+          echo "::group::Contents of target/sbom/ directory:"
+          ls -lah target/sbom/
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.cdx.json"
+          cat target/sbom/sbom.cdx.json
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.csv"
+          cat target/sbom/sbom.csv
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.spdx.json"
+          cat target/sbom/sbom.spdx.json
+          echo "::endgroup::"
 
       - name: Push container image to registry
         if: github.ref_type == 'tag' && github.event_name == 'push'
