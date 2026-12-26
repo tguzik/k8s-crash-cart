@@ -1,0 +1,185 @@
+name: Build and push container image
+
+on:
+  push:
+    branches:
+      - "main"
+    tags:
+      - "1.0-*"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+
+env:
+  GLOBAL_REGISTRY: ghcr.io
+  GLOBAL_IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push:
+    name: "Build"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # Creation of the release entry
+      packages: write # Push to ghcr.io via GITHUB_TOKEN
+      id-token: write # Mint OIDC token for Sigstore / artifact attestations
+      attestations: write # Publish build provenance attestations
+      artifact-metadata: write # Publish build provenance attestations
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32.1.0
+        with:
+          nix_path: nixpkgs=channel:nixos-26.11
+
+      - name: Print nixpkgs version
+        run: nix-instantiate --eval -E '(import <nixpkgs> {}).lib.version'
+
+      - name: Install DevEnv
+        run: |
+          echo "::group::List active flake registries"
+          nix registry list
+          echo "::endgroup::"
+          echo "::group::Install DevEnv from selected flake"
+          nix profile add flake:nixpkgs/nixos-26.11#devenv
+          echo "::endgroup::"
+
+      - name: Run devenv test
+        run: devenv test
+
+      - name: Determine effective version number
+        shell: devenv shell bash -- -e {0}
+        env:
+          LOCAL_REF_TYPE: ${{ github.ref_type }}
+          LOCAL_REF_NAME: ${{ github.ref_name }}
+          LOCAL_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          SELECTED_VERSION=""
+          if [[ "${LOCAL_REF_TYPE}" == "tag" && "${LOCAL_EVENT_NAME}" == "push" ]]; then
+            SELECTED_VERSION="${LOCAL_REF_NAME}"
+          else
+            SELECTED_VERSION="tmp-$(task release:compute-version)"
+          fi
+          echo "Selected version number: ${SELECTED_VERSION}"
+          echo "EFFECTIVE_VERSION=${SELECTED_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Build container image and SBOM descriptors
+        shell: devenv shell bash -- -e {0}
+        env:
+          # We may consider setting the container tag through these variables at some later date - doing so would
+          # require updating a fair bit of the scripting that currently expects a static value.
+          FLAKE_OCI_LABEL_SOURCE: "https://github.com/${{ github.repository }}"
+          FLAKE_OCI_LABEL_REF: ${{ github.ref }}
+          FLAKE_OCI_LABEL_REVISION: ${{ github.sha }}
+        run: task clean build
+
+      - name: Load and re-tag container image
+        env:
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
+        run: |
+          podman load --input target/container-image.tar.gz
+          podman image tag localhost/k8s-crash-cart:working-copy  "${LOCAL_IMAGE_NAME_AND_VERSION}"
+
+      - name: Describe created artifacts
+        shell: devenv shell bash -- -e {0}
+        env:
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
+        run: |
+          echo "::group::Container image details"
+          podman container ls
+          podman image ls
+          task container:inspect IMAGE_ID="${LOCAL_IMAGE_NAME_AND_VERSION}"
+          echo "::endgroup::"
+
+          echo "::group::Contents of target/sbom/ directory:"
+          ls -lah target/sbom/
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.cdx.json"
+          cat target/sbom/sbom.cdx.json
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.csv"
+          cat target/sbom/sbom.csv
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.spdx.json"
+          cat target/sbom/sbom.spdx.json
+          echo "::endgroup::"
+
+      - name: Push container image to registry
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        env:
+          LOCAL_ACTOR: ${{ github.actor }}
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
+        run: |
+          podman login  --username "${LOCAL_ACTOR}"  --password "${{ secrets.GITHUB_TOKEN }}"  "${{ env.GLOBAL_REGISTRY }}"
+          podman push   --digestfile target/image-digest.txt  "${LOCAL_IMAGE_NAME_AND_VERSION}"
+          echo "EFFECTIVE_IMAGE_DIGEST=$(cat target/image-digest.txt)" >> "$GITHUB_ENV"
+
+      - name: Verify container image is visible
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        env:
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
+        run: |
+          podman logout "${{ env.GLOBAL_REGISTRY }}"
+          podman pull   "${LOCAL_IMAGE_NAME_AND_VERSION}"
+
+      - name: Login to GitHub Container Registry for artifact attestation
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ${{ env.GLOBAL_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate artifact attestation
+        id: attestation
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}"
+          subject-digest: ${{ env.EFFECTIVE_IMAGE_DIGEST }}
+          sbom-path: "${{ github.workspace }}/target/sbom/sbom.spdx.json"
+          push-to-registry: true
+          create-storage-record: true
+          show-summary: true
+
+      - name: Generate change list
+        shell: devenv shell bash -- -e {0}
+        env:
+          LOCAL_PREFIX_FORMAT: |
+            ## Container image
+            ```shell
+            podman pull         %s
+            podman run -it --rm %s
+            ```
+
+            Digest: `%s`
+
+            Attestation: %s
+          LOCAL_IMAGE_NAME_AND_VERSION: "${{ env.GLOBAL_REGISTRY }}/${{ env.GLOBAL_IMAGE_NAME }}:${{ env.EFFECTIVE_VERSION }}"
+          LOCAL_DIGEST: ${{ env.EFFECTIVE_IMAGE_DIGEST || '(unavailable)' }}
+          LOCAL_ATTESTATION_LINK: ${{ steps.attestation.outputs.attestation-url || '(unavailable)' }}
+        run: |
+          task release:changelog FILE=target/changes-noheader.md
+          printf "${LOCAL_PREFIX_FORMAT}\n\n" "${LOCAL_IMAGE_NAME_AND_VERSION}" "${LOCAL_IMAGE_NAME_AND_VERSION}" "${LOCAL_DIGEST}" "${LOCAL_ATTESTATION_LINK}" > target/changes.md
+          cat target/changes-noheader.md >> target/changes.md
+          echo -e "# Generated change list:\n\n----\n\n" >> "$GITHUB_STEP_SUMMARY"
+          cat target/changes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create GitHub Release entry
+        if: github.ref_type == 'tag' && github.event_name == 'push'
+        shell: devenv shell bash -- -e {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCAL_VERSION: ${{ env.EFFECTIVE_VERSION }}
+        run: |
+          gh release create --draft  --notes-file target/changes.md  --fail-on-no-commits  "${LOCAL_VERSION}"
+          gh release upload "${LOCAL_VERSION}"  target/sbom/sbom.cdx.json  target/sbom/sbom.csv  target/sbom/sbom.spdx.json  --clobber=true
+
+# eof

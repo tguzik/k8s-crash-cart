@@ -14,8 +14,9 @@
   # https://search.nixos.org/packages
   packages = with pkgs; [
     gh # https://cli.github.com/ # GitHub CLI tool
-    git
-    gnupg
+    git # https://git-scm.com/ # Distributed version control system
+    git-cliff # https://github.com/orhun/git-cliff + https://git-cliff.org/docs/ # Highly customizable Changelog Generator
+    gnupg # https://gnupg.org/ # Modern release of the GNU Privacy Guard, a GPL OpenPGP implementation
     go-task # https://taskfile.dev/ # Task runner / simpler Make alternative written in Go
     sbomnix # https://github.com/tiiuae/sbomnix # Utilities to help with software supply chain challenges on nix targets
   ];
@@ -23,7 +24,7 @@
   git-hooks.hooks = {
     # Basics
     gitlint.enable = true;
-    no-commit-to-branch.enable = false;
+    no-commit-to-branch.enable = true;
     trim-trailing-whitespace.enable = true;
 
     # Avoid unintentional leeks (is it overkill? sure. do we trim the list? heck no.)
