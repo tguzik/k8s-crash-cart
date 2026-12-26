@@ -24,7 +24,6 @@
   git-hooks.hooks = {
     # Basics
     gitlint.enable = true;
-    no-commit-to-branch.enable = true;
     trim-trailing-whitespace.enable = true;
 
     # Avoid unintentional leeks (is it overkill? sure. do we trim the list? heck no.)
